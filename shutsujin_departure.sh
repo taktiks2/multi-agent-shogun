@@ -361,6 +361,19 @@ EOF
         echo "messages:" > "./queue/inbox/${agent}.yaml"
     done
 
+    # shogun_to_karo コマンドファイルリセット
+    cat > ./queue/shogun_to_karo.yaml << EOF
+# 将軍→家老 コマンドファイル
+command:
+  id: null
+  type: null
+  description: null
+  timestamp: ""
+EOF
+
+    # ログファイルクリア
+    rm -f ./logs/inbox_watcher_*.log
+
     log_success "✅ 陣払い完了"
 else
     log_info "📜 前回の陣容を維持して出陣..."
