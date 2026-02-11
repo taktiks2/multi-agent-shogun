@@ -51,10 +51,12 @@ log_war() {
 }
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# プロンプト生成関数（bash/zsh対応）
+# プロンプト生成関数（bash/zsh/fish対応）
 # ───────────────────────────────────────────────────────────────────────────────
 # 使用法: generate_prompt "ラベル" "色" "シェル"
 # 色: red, green, blue, magenta, cyan, yellow
+# bash/zsh: PS1文字列を返す
+# fish: fish_prompt関数定義コマンドを返す
 # ═══════════════════════════════════════════════════════════════════════════════
 generate_prompt() {
     local label="$1"
@@ -64,6 +66,10 @@ generate_prompt() {
     if [ "$shell_type" == "zsh" ]; then
         # zsh用: %F{color}%B...%b%f 形式
         echo "(%F{${color}}%B${label}%b%f) %F{green}%B%~%b%f%# "
+    elif [ "$shell_type" == "fish" ]; then
+        # fish用: fish_prompt関数定義コマンド
+        # set_color の色名はfish標準（red, green, blue, magenta, cyan, yellow対応）
+        echo "function fish_prompt; echo -n '('; set_color --bold ${color}; echo -n '${label}'; set_color normal; echo -n ') '; set_color --bold green; echo -n (prompt_pwd); set_color normal; echo -n '> '; end"
     else
         # bash用: \[\033[...m\] 形式
         local color_code
@@ -122,7 +128,7 @@ while [[ $# -gt 0 ]]; do
                 SHELL_OVERRIDE="$2"
                 shift 2
             else
-                echo "エラー: -shell オプションには bash または zsh を指定してください"
+                echo "エラー: -shell オプションには bash, zsh, fish のいずれかを指定してください"
                 exit 1
             fi
             ;;
@@ -139,7 +145,7 @@ while [[ $# -gt 0 ]]; do
             echo "                      未指定時は平時の陣（足軽1-4=Sonnet, 足軽5-8=Opus）"
             echo "  -s, --setup-only    tmuxセッションのセットアップのみ（Claude起動なし）"
             echo "  -t, --terminal      Windows Terminal で新しいタブを開く"
-            echo "  -shell, --shell SH  シェルを指定（bash または zsh）"
+            echo "  -shell, --shell SH  シェルを指定（bash, zsh, fish）"
             echo "                      未指定時は config/settings.yaml の設定を使用"
             echo "  -S, --silent        サイレントモード（足軽の戦国echo表示を無効化・API節約）"
             echo "                      未指定時はshoutモード（タスク完了時に戦国風echo表示）"
@@ -154,6 +160,7 @@ while [[ $# -gt 0 ]]; do
             echo "  ./shutsujin_departure.sh -k           # 決戦の陣（全足軽Opus）"
             echo "  ./shutsujin_departure.sh -c -k         # クリーンスタート＋決戦の陣"
             echo "  ./shutsujin_departure.sh -shell zsh   # zsh用プロンプトで起動"
+            echo "  ./shutsujin_departure.sh -shell fish  # fish用プロンプトで起動"
             echo "  ./shutsujin_departure.sh --shogun-no-thinking  # 将軍のthinkingを無効化（中継特化）"
             echo "  ./shutsujin_departure.sh -S           # サイレントモード（echo表示なし）"
             echo ""
@@ -188,10 +195,10 @@ done
 
 # シェル設定のオーバーライド（コマンドラインオプション優先）
 if [ -n "$SHELL_OVERRIDE" ]; then
-    if [[ "$SHELL_OVERRIDE" == "bash" || "$SHELL_OVERRIDE" == "zsh" ]]; then
+    if [[ "$SHELL_OVERRIDE" == "bash" || "$SHELL_OVERRIDE" == "zsh" || "$SHELL_OVERRIDE" == "fish" ]]; then
         SHELL_SETTING="$SHELL_OVERRIDE"
     else
-        echo "エラー: -shell オプションには bash または zsh を指定してください（指定値: $SHELL_OVERRIDE）"
+        echo "エラー: -shell オプションには bash, zsh, fish のいずれかを指定してください（指定値: $SHELL_OVERRIDE）"
         exit 1
     fi
 fi
@@ -461,7 +468,11 @@ fi
 
 # 将軍ペインはウィンドウ名 "main" で指定（base-index 1 環境でも動く）
 SHOGUN_PROMPT=$(generate_prompt "将軍" "magenta" "$SHELL_SETTING")
-tmux send-keys -t shogun:main "cd \"$(pwd)\" && export PS1='${SHOGUN_PROMPT}' && clear" Enter
+if [ "$SHELL_SETTING" == "fish" ]; then
+    tmux send-keys -t shogun:main "cd \"$(pwd)\"; ${SHOGUN_PROMPT}; clear" Enter
+else
+    tmux send-keys -t shogun:main "cd \"$(pwd)\" && export PS1='${SHOGUN_PROMPT}' && clear" Enter
+fi
 tmux select-pane -t shogun:main -P 'bg=#002b36'  # 将軍の Solarized Dark
 tmux set-option -p -t shogun:main @agent_id "shogun"
 
@@ -572,7 +583,11 @@ for i in {0..8}; do
     tmux set-option -p -t "multiagent:agents.${p}" @model_name "${MODEL_NAMES[$i]}"
     tmux set-option -p -t "multiagent:agents.${p}" @current_task ""
     PROMPT_STR=$(generate_prompt "${PANE_LABELS[$i]}" "${PANE_COLORS[$i]}" "$SHELL_SETTING")
-    tmux send-keys -t "multiagent:agents.${p}" "cd \"$(pwd)\" && export PS1='${PROMPT_STR}' && clear" Enter
+    if [ "$SHELL_SETTING" == "fish" ]; then
+        tmux send-keys -t "multiagent:agents.${p}" "cd \"$(pwd)\"; ${PROMPT_STR}; clear" Enter
+    else
+        tmux send-keys -t "multiagent:agents.${p}" "cd \"$(pwd)\" && export PS1='${PROMPT_STR}' && clear" Enter
+    fi
 done
 
 # pane-border-format でモデル名を常時表示

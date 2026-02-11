@@ -500,6 +500,20 @@ if [ "$NEED_CLAUDE_INSTALL" = true ]; then
         log_info "~/.local/bin を $_SHELL_RC の PATH に追加しました"
     fi
 
+    # fish シェルが検出された場合、fish config にも PATH を追加
+    _USER_SHELL=$(basename "${SHELL:-/bin/bash}")
+    if [ "$_USER_SHELL" = "fish" ]; then
+        _FISH_CONFIG_DIR="$HOME/.config/fish"
+        _FISH_CONFIG="$_FISH_CONFIG_DIR/config.fish"
+        mkdir -p "$_FISH_CONFIG_DIR"
+        if ! grep -q 'fish_add_path.*\.local/bin' "$_FISH_CONFIG" 2>/dev/null; then
+            echo '' >> "$_FISH_CONFIG"
+            echo '# Claude Code CLI PATH (added by first_setup.sh)' >> "$_FISH_CONFIG"
+            echo 'fish_add_path $HOME/.local/bin' >> "$_FISH_CONFIG"
+            log_info "~/.local/bin を $_FISH_CONFIG の PATH に追加しました"
+        fi
+    fi
+
     if command -v claude &> /dev/null; then
         CLAUDE_VERSION=$(claude --version 2>/dev/null || echo "unknown")
         log_success "Claude Code CLI インストール完了（ネイティブ版）"
@@ -586,6 +600,7 @@ language: ja
 # シェル設定
 # bash: bash用プロンプト（デフォルト）
 # zsh: zsh用プロンプト
+# fish: fish用プロンプト
 shell: bash
 
 # スキル設定
@@ -768,6 +783,25 @@ else
     log_warn "$BASHRC_FILE が見つかりません"
 fi
 
+# fish シェルが検出された場合、fish conf.d にも alias を追加
+_USER_SHELL=$(basename "${SHELL:-/bin/bash}")
+if [ "$_USER_SHELL" = "fish" ]; then
+    _FISH_CONF_D="$HOME/.config/fish/conf.d"
+    _FISH_ALIAS_FILE="$_FISH_CONF_D/multi-agent-shogun.fish"
+    mkdir -p "$_FISH_CONF_D"
+    if [ ! -f "$_FISH_ALIAS_FILE" ] || ! grep -q "alias css=" "$_FISH_ALIAS_FILE" 2>/dev/null; then
+        cat > "$_FISH_ALIAS_FILE" << 'FISH_EOF'
+# multi-agent-shogun aliases (added by first_setup.sh)
+alias css='tmux attach-session -t shogun'
+alias csm='tmux attach-session -t multiagent'
+FISH_EOF
+        log_info "fish alias を $_FISH_ALIAS_FILE に追加しました"
+        ALIAS_ADDED=true
+    else
+        log_info "fish alias は既に設定されています"
+    fi
+fi
+
 if [ "$ALIAS_ADDED" = true ]; then
     log_success "alias設定を追加しました"
     log_warn "alias を反映するには、以下のいずれかを実行してください："
@@ -906,7 +940,10 @@ echo ""
 echo "  ⚠️  初回のみ: 以下を手動で実行してください"
 echo ""
 echo "  STEP 0: PATHの反映（このシェルにインストール結果を反映）"
-if [ "$IS_MACOS" = true ]; then
+_USER_SHELL=$(basename "${SHELL:-/bin/bash}")
+if [ "$_USER_SHELL" = "fish" ]; then
+    echo "     source ~/.config/fish/config.fish"
+elif [ "$IS_MACOS" = true ]; then
     echo "     source ~/.zshrc"
 else
     echo "     source ~/.bashrc"
@@ -934,6 +971,7 @@ echo "     ./shutsujin_departure.sh -s            # セットアップのみ（C
 echo "     ./shutsujin_departure.sh -t            # Windows Terminalタブ展開"
 echo "     ./shutsujin_departure.sh -shell bash   # bash用プロンプトで起動"
 echo "     ./shutsujin_departure.sh -shell zsh    # zsh用プロンプトで起動"
+echo "     ./shutsujin_departure.sh -shell fish   # fish用プロンプトで起動"
 echo ""
 echo "  ※ シェル設定は config/settings.yaml の shell: でも変更可能です"
 echo ""

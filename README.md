@@ -1282,7 +1282,7 @@ tmux kill-session -t multiagent
 <details>
 <summary><b>Convenient Aliases</b> (click to expand)</summary>
 
-Running `first_setup.sh` automatically adds these aliases to `~/.bashrc`:
+Running `first_setup.sh` automatically adds these aliases to `~/.bashrc` (or `~/.config/fish/conf.d/multi-agent-shogun.fish` for fish users):
 
 ```bash
 alias csst='cd /mnt/c/tools/multi-agent-shogun && ./shutsujin_departure.sh'
@@ -1290,7 +1290,7 @@ alias css='tmux attach-session -t shogun'      # Connect to Shogun
 alias csm='tmux attach-session -t multiagent'  # Connect to Karo + Ashigaru
 ```
 
-To apply aliases: run `source ~/.bashrc` or restart your terminal (PowerShell: `wsl --shutdown` then reopen).
+To apply aliases: run `source ~/.bashrc` (fish: `source ~/.config/fish/config.fish`) or restart your terminal (PowerShell: `wsl --shutdown` then reopen).
 
 </details>
 
