@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # inbox_write.sh — メールボックスへのメッセージ書き込み（排他ロック付き）
 # Usage: bash scripts/inbox_write.sh <target_agent> <content> [type] [from]
 # Example: bash scripts/inbox_write.sh karo "足軽5号、任務完了" report_received ashigaru5
@@ -6,6 +6,7 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$SCRIPT_DIR/lib/platform.sh"
 TARGET="$1"
 CONTENT="$2"
 TYPE="${3:-wake_up}"
@@ -36,7 +37,7 @@ max_attempts=3
 
 while [ $attempt -lt $max_attempts ]; do
     if (
-        flock -w 5 200 || exit 1
+        _flock_fd -x 200 || exit 1
 
         # Add message via python3 (unified YAML handling)
         python3 -c "

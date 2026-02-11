@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # ═══════════════════════════════════════════════════════════════
 # inbox_watcher.sh — メールボックス監視＆起動シグナル配信
 # Usage: bash scripts/inbox_watcher.sh <agent_id> <pane_target> [cli_type]
@@ -20,9 +20,13 @@
 #   4分〜 : /clear送信（5分に1回まで。強制リセット+YAML再読）
 # ═══════════════════════════════════════════════════════════════
 
+# ─── Platform abstraction (loaded before testing guard — functions need it) ───
+_IW_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$_IW_SCRIPT_DIR/lib/platform.sh"
+
 # ─── Testing guard ───
 # When __INBOX_WATCHER_TESTING__=1, only function definitions are loaded.
-# Argument parsing, inotifywait check, and main loop are skipped.
+# Argument parsing, file watch check, and main loop are skipped.
 # Test code sets variables (AGENT_ID, PANE_TARGET, CLI_TYPE, INBOX) externally.
 if [ "${__INBOX_WATCHER_TESTING__:-}" != "1" ]; then
     set -euo pipefail
@@ -48,10 +52,17 @@ if [ "${__INBOX_WATCHER_TESTING__:-}" != "1" ]; then
 
     echo "[$(date)] inbox_watcher started — agent: $AGENT_ID, pane: $PANE_TARGET, cli: $CLI_TYPE" >&2
 
-    # Ensure inotifywait is available
-    if ! command -v inotifywait &>/dev/null; then
-        echo "[inbox_watcher] ERROR: inotifywait not found. Install: sudo apt install inotify-tools" >&2
-        exit 1
+    # Ensure file watching tool is available
+    if is_macos; then
+        if ! command -v fswatch &>/dev/null; then
+            echo "[inbox_watcher] ERROR: fswatch not found. Install: brew install fswatch" >&2
+            exit 1
+        fi
+    else
+        if ! command -v inotifywait &>/dev/null; then
+            echo "[inbox_watcher] ERROR: inotifywait not found. Install: sudo apt install inotify-tools" >&2
+            exit 1
+        fi
     fi
 fi
 
@@ -109,7 +120,7 @@ update_metrics() {
     mkdir -p "$(dirname "$METRICS_FILE")" 2>/dev/null || true
     cat > "$METRICS_FILE" <<EOF
 agent_id: "${AGENT_ID:-unknown}"
-timestamp: "$(date -Iseconds)"
+timestamp: "$(iso_timestamp)"
 unread_latency_sec: $unread_latency_sec
 read_count: $READ_COUNT
 bytes_read: $READ_BYTES_TOTAL
@@ -194,7 +205,7 @@ normalize_special_command() {
 
 enqueue_recovery_task_assigned() {
     (
-        flock -x 200
+        _flock_fd -x 200
         INBOX_PATH="$INBOX" AGENT_ID="$AGENT_ID" python3 - << 'PY'
 import datetime
 import os
@@ -286,7 +297,7 @@ PY
 # Test anchor for bats awk pattern: get_unread_info\\(\\)
 get_unread_info() {
     (
-        flock -x 200
+        _flock_fd -x 200
         INBOX_PATH="$INBOX" python3 - << 'PY'
 import json
 import os
@@ -409,7 +420,7 @@ send_cli_command() {
 # Check if the agent has an active inotifywait on its inbox.
 # If yes, the agent will self-wake — no nudge needed.
 agent_has_self_watch() {
-    pgrep -f "inotifywait.*inbox/${AGENT_ID}.yaml" >/dev/null 2>&1
+    pgrep -f "$(file_watch_tool_name).*inbox/${AGENT_ID}.yaml" >/dev/null 2>&1
 }
 
 # ─── Agent busy detection ───
@@ -719,10 +730,10 @@ process_unread_once
 INOTIFY_TIMEOUT=30
 
 while true; do
-    # Block until file is modified OR timeout (safety net for WSL2)
-    # set +e: inotifywait returns 2 on timeout, which would kill script under set -e
+    # Block until file is modified OR timeout (safety net for WSL2/macOS)
+    # set +e: file_watch_cmd returns 2 on timeout, which would kill script under set -e
     set +e
-    inotifywait -q -t "$INOTIFY_TIMEOUT" -e modify -e close_write "$INBOX" 2>/dev/null
+    file_watch_cmd "$INOTIFY_TIMEOUT" "$INBOX"
     rc=$?
     set -e
 

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # ═══════════════════════════════════════════════════════════════
 # ntfy Input Listener
 # Streams messages from ntfy topic, writes to inbox YAML, wakes shogun.
@@ -7,6 +7,7 @@
 # ═══════════════════════════════════════════════════════════════
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$SCRIPT_DIR/lib/platform.sh"
 SETTINGS="$SCRIPT_DIR/config/settings.yaml"
 TOPIC=$(grep 'ntfy_topic:' "$SETTINGS" | awk '{print $2}' | tr -d '"')
 INBOX="$SCRIPT_DIR/queue/ntfy_inbox.yaml"
@@ -51,7 +52,7 @@ append_ntfy_inbox() {
     local msg="$3"
 
     (
-        flock -w 5 200 || exit 1
+        _flock_fd -x 200 || exit 1
         NTFY_INBOX_PATH="$INBOX" \
         NTFY_CORRUPT_DIR="$CORRUPT_DIR" \
         MSG_ID="$msg_id" \
@@ -149,7 +150,7 @@ while true; do
         [ -z "$MSG" ] && continue
 
         MSG_ID=$(echo "$line" | parse_json id)
-        TIMESTAMP=$(date "+%Y-%m-%dT%H:%M:%S%:z")
+        TIMESTAMP=$(iso_timestamp)
 
         echo "[$(date)] Received: $MSG" >&2
 

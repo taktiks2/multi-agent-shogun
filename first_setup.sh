@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # ============================================================
 # first_setup.sh - multi-agent-shogun 初回セットアップスクリプト
 # Ubuntu / WSL / Mac 用環境構築ツール
@@ -44,6 +44,9 @@ log_step() {
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
+# プラットフォーム抽象化レイヤー読み込み
+source "$SCRIPT_DIR/lib/platform.sh"
+
 # 結果追跡用変数
 RESULTS=()
 HAS_ERROR=false
@@ -65,25 +68,47 @@ echo ""
 # ============================================================
 log_step "STEP 1: システム環境チェック"
 
-# OS情報を取得
-if [ -f /etc/os-release ]; then
-    . /etc/os-release
-    OS_NAME=$NAME
-    OS_VERSION=$VERSION_ID
-    log_info "OS: $OS_NAME $OS_VERSION"
-else
-    OS_NAME="Unknown"
-    log_warn "OS情報を取得できませんでした"
-fi
-
-# WSL チェック
-if grep -qi microsoft /proc/version 2>/dev/null; then
-    log_info "環境: WSL (Windows Subsystem for Linux)"
-    IS_WSL=true
-else
-    log_info "環境: Native Linux"
-    IS_WSL=false
-fi
+# OS情報を取得（platform.shのdetect_osを利用）
+IS_WSL=false
+IS_MACOS=false
+case "$(detect_os)" in
+    macos)
+        OS_NAME="macOS"
+        OS_VERSION=$(sw_vers -productVersion 2>/dev/null || echo "unknown")
+        IS_MACOS=true
+        log_info "OS: $OS_NAME $OS_VERSION"
+        log_info "環境: macOS"
+        ;;
+    wsl)
+        if [ -f /etc/os-release ]; then
+            . /etc/os-release
+            OS_NAME=$NAME
+            OS_VERSION=$VERSION_ID
+        else
+            OS_NAME="Unknown Linux"
+            OS_VERSION=""
+        fi
+        IS_WSL=true
+        log_info "OS: $OS_NAME $OS_VERSION"
+        log_info "環境: WSL (Windows Subsystem for Linux)"
+        ;;
+    linux)
+        if [ -f /etc/os-release ]; then
+            . /etc/os-release
+            OS_NAME=$NAME
+            OS_VERSION=$VERSION_ID
+        else
+            OS_NAME="Unknown Linux"
+            OS_VERSION=""
+        fi
+        log_info "OS: $OS_NAME $OS_VERSION"
+        log_info "環境: Native Linux"
+        ;;
+    *)
+        OS_NAME="Unknown"
+        log_warn "未対応のOS: $(uname -s)"
+        ;;
+esac
 
 RESULTS+=("システム環境: OK")
 
@@ -100,8 +125,20 @@ else
     log_warn "tmux がインストールされていません"
     echo ""
 
-    # Ubuntu/Debian系かチェック
-    if command -v apt-get &> /dev/null; then
+    if command -v brew &> /dev/null; then
+        # macOS: Homebrew
+        log_info "tmux をインストール中 (brew)..."
+        if brew install tmux; then
+            TMUX_VERSION=$(tmux -V | awk '{print $2}')
+            log_success "tmux インストール完了 (v$TMUX_VERSION)"
+            RESULTS+=("tmux: インストール完了 (v$TMUX_VERSION)")
+        else
+            log_error "tmux のインストールに失敗しました"
+            RESULTS+=("tmux: インストール失敗")
+            HAS_ERROR=true
+        fi
+    elif command -v apt-get &> /dev/null; then
+        # Ubuntu/Debian系
         log_info "tmux をインストール中..."
         if ! sudo -n apt-get update -qq 2>/dev/null; then
             if ! sudo apt-get update -qq 2>/dev/null; then
@@ -131,7 +168,7 @@ else
             HAS_ERROR=true
         fi
     else
-        log_error "apt-get が見つかりません。手動で tmux をインストールしてください"
+        log_error "パッケージマネージャが見つかりません。手動で tmux をインストールしてください"
         echo ""
         echo "  インストール方法:"
         echo "    Ubuntu/Debian: sudo apt-get install tmux"
@@ -258,7 +295,18 @@ if command -v python3 &> /dev/null; then
     RESULTS+=("python3: OK ($PY3_VERSION)")
 else
     log_warn "python3 がインストールされていません"
-    if command -v apt-get &> /dev/null; then
+    if command -v brew &> /dev/null; then
+        log_info "python3 をインストール中 (brew)..."
+        if brew install python3; then
+            PY3_VERSION=$(python3 --version 2>&1)
+            log_success "python3 インストール完了 ($PY3_VERSION)"
+            RESULTS+=("python3: インストール完了 ($PY3_VERSION)")
+        else
+            log_error "python3 のインストールに失敗しました"
+            RESULTS+=("python3: インストール失敗")
+            HAS_ERROR=true
+        fi
+    elif command -v apt-get &> /dev/null; then
         log_info "python3 をインストール中..."
         sudo apt-get update -qq 2>/dev/null
         if sudo apt-get install -y python3 2>/dev/null; then
@@ -271,7 +319,7 @@ else
             HAS_ERROR=true
         fi
     else
-        log_error "apt-get が見つかりません。手動で python3 をインストールしてください"
+        log_error "パッケージマネージャが見つかりません。手動で python3 をインストールしてください"
         RESULTS+=("python3: 未インストール (手動インストール必要)")
         HAS_ERROR=true
     fi
@@ -283,7 +331,17 @@ if python3 -c "import yaml" 2>/dev/null; then
     RESULTS+=("PyYAML: OK")
 else
     log_warn "PyYAML がインストールされていません"
-    if command -v apt-get &> /dev/null; then
+    if [ "$IS_MACOS" = true ]; then
+        log_info "PyYAML をインストール中 (pip3)..."
+        if pip3 install pyyaml --break-system-packages 2>/dev/null || pip3 install pyyaml 2>/dev/null; then
+            log_success "PyYAML インストール完了"
+            RESULTS+=("PyYAML: インストール完了")
+        else
+            log_error "PyYAML のインストールに失敗しました"
+            RESULTS+=("PyYAML: インストール失敗")
+            HAS_ERROR=true
+        fi
+    elif command -v apt-get &> /dev/null; then
         log_info "python3-yaml をインストール中..."
         if sudo apt-get install -y python3-yaml 2>/dev/null; then
             log_success "python3-yaml インストール完了"
@@ -294,32 +352,58 @@ else
             HAS_ERROR=true
         fi
     else
-        log_error "apt-get が見つかりません。手動で python3-yaml をインストールしてください"
+        log_error "パッケージマネージャが見つかりません。手動で PyYAML をインストールしてください"
         RESULTS+=("PyYAML: 未インストール (手動インストール必要)")
         HAS_ERROR=true
     fi
 fi
 
-# --- inotify-tools (inotifywait) ---
-if command -v inotifywait &> /dev/null; then
-    log_success "inotify-tools がインストール済みです"
-    RESULTS+=("inotify-tools: OK")
-else
-    log_warn "inotify-tools がインストールされていません"
-    if command -v apt-get &> /dev/null; then
-        log_info "inotify-tools をインストール中..."
-        if sudo apt-get install -y inotify-tools 2>/dev/null; then
-            log_success "inotify-tools インストール完了"
-            RESULTS+=("inotify-tools: インストール完了")
+# --- ファイル監視ツール (inotifywait / fswatch) ---
+if [ "$IS_MACOS" = true ]; then
+    # macOS: fswatch を使用
+    if command -v fswatch &> /dev/null; then
+        log_success "fswatch がインストール済みです"
+        RESULTS+=("fswatch: OK")
+    else
+        log_warn "fswatch がインストールされていません"
+        if command -v brew &> /dev/null; then
+            log_info "fswatch をインストール中..."
+            if brew install fswatch; then
+                log_success "fswatch インストール完了"
+                RESULTS+=("fswatch: インストール完了")
+            else
+                log_error "fswatch のインストールに失敗しました"
+                RESULTS+=("fswatch: インストール失敗")
+                HAS_ERROR=true
+            fi
         else
-            log_error "inotify-tools のインストールに失敗しました"
-            RESULTS+=("inotify-tools: インストール失敗")
+            log_error "brew が見つかりません。手動で fswatch をインストールしてください: brew install fswatch"
+            RESULTS+=("fswatch: 未インストール (手動インストール必要)")
             HAS_ERROR=true
         fi
+    fi
+else
+    # Linux/WSL: inotify-tools を使用
+    if command -v inotifywait &> /dev/null; then
+        log_success "inotify-tools がインストール済みです"
+        RESULTS+=("inotify-tools: OK")
     else
-        log_error "apt-get が見つかりません。手動で inotify-tools をインストールしてください"
-        RESULTS+=("inotify-tools: 未インストール (手動インストール必要)")
-        HAS_ERROR=true
+        log_warn "inotify-tools がインストールされていません"
+        if command -v apt-get &> /dev/null; then
+            log_info "inotify-tools をインストール中..."
+            if sudo apt-get install -y inotify-tools 2>/dev/null; then
+                log_success "inotify-tools インストール完了"
+                RESULTS+=("inotify-tools: インストール完了")
+            else
+                log_error "inotify-tools のインストールに失敗しました"
+                RESULTS+=("inotify-tools: インストール失敗")
+                HAS_ERROR=true
+            fi
+        else
+            log_error "apt-get が見つかりません。手動で inotify-tools をインストールしてください"
+            RESULTS+=("inotify-tools: 未インストール (手動インストール必要)")
+            HAS_ERROR=true
+        fi
     fi
 fi
 
@@ -406,12 +490,14 @@ if [ "$NEED_CLAUDE_INSTALL" = true ]; then
     # PATHを更新（インストール直後は反映されていない可能性）
     export PATH="$HOME/.local/bin:$PATH"
 
-    # .bashrc に永続化（重複追加を防止）
-    if ! grep -q 'export PATH="\$HOME/.local/bin:\$PATH"' "$HOME/.bashrc" 2>/dev/null; then
-        echo '' >> "$HOME/.bashrc"
-        echo '# Claude Code CLI PATH (added by first_setup.sh)' >> "$HOME/.bashrc"
-        echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.bashrc"
-        log_info "~/.local/bin を ~/.bashrc の PATH に追加しました"
+    # シェルRCファイルに永続化（重複追加を防止）
+    _SHELL_RC="$HOME/.bashrc"
+    [ "$IS_MACOS" = true ] && _SHELL_RC="$HOME/.zshrc"
+    if ! grep -q 'export PATH="\$HOME/.local/bin:\$PATH"' "$_SHELL_RC" 2>/dev/null; then
+        echo '' >> "$_SHELL_RC"
+        echo '# Claude Code CLI PATH (added by first_setup.sh)' >> "$_SHELL_RC"
+        echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$_SHELL_RC"
+        log_info "~/.local/bin を $_SHELL_RC の PATH に追加しました"
     fi
 
     if command -v claude &> /dev/null; then
@@ -626,8 +712,12 @@ RESULTS+=("実行権限: OK")
 # ============================================================
 log_step "STEP 10: alias設定"
 
-# alias追加対象ファイル
-BASHRC_FILE="$HOME/.bashrc"
+# alias追加対象ファイル（macOSはzsh、LinuxはbashがデフォルトRC）
+if [ "$IS_MACOS" = true ]; then
+    BASHRC_FILE="$HOME/.zshrc"
+else
+    BASHRC_FILE="$HOME/.bashrc"
+fi
 
 # aliasが既に存在するかチェックし、なければ追加
 ALIAS_ADDED=false
@@ -644,7 +734,7 @@ if [ -f "$BASHRC_FILE" ]; then
         ALIAS_ADDED=true
     elif ! grep -qF "$EXPECTED_CSS" "$BASHRC_FILE" 2>/dev/null; then
         # alias は存在するがパスが異なる → 更新
-        if sed -i "s|alias css=.*|$EXPECTED_CSS|" "$BASHRC_FILE" 2>/dev/null; then
+        if portable_sed_i "s|alias css=.*|$EXPECTED_CSS|" "$BASHRC_FILE" 2>/dev/null; then
             log_info "alias css を更新しました（パス変更検出）"
         else
             log_warn "alias css の更新に失敗しました"
@@ -665,7 +755,7 @@ if [ -f "$BASHRC_FILE" ]; then
         log_info "alias csm を追加しました（家老・足軽ウィンドウの起動）"
         ALIAS_ADDED=true
     elif ! grep -qF "$EXPECTED_CSM" "$BASHRC_FILE" 2>/dev/null; then
-        if sed -i "s|alias csm=.*|$EXPECTED_CSM|" "$BASHRC_FILE" 2>/dev/null; then
+        if portable_sed_i "s|alias csm=.*|$EXPECTED_CSM|" "$BASHRC_FILE" 2>/dev/null; then
             log_info "alias csm を更新しました（パス変更検出）"
         else
             log_warn "alias csm の更新に失敗しました"
@@ -681,9 +771,13 @@ fi
 if [ "$ALIAS_ADDED" = true ]; then
     log_success "alias設定を追加しました"
     log_warn "alias を反映するには、以下のいずれかを実行してください："
-    log_info "  1. source ~/.bashrc"
-    log_info "  2. PowerShell で 'wsl --shutdown' してからターミナルを開き直す"
-    log_info "  ※ ウィンドウを閉じるだけでは WSL が終了しないため反映されません"
+    log_info "  1. source $BASHRC_FILE"
+    if [ "$IS_WSL" = true ]; then
+        log_info "  2. PowerShell で 'wsl --shutdown' してからターミナルを開き直す"
+        log_info "  ※ ウィンドウを閉じるだけでは WSL が終了しないため反映されません"
+    else
+        log_info "  2. ターミナルを開き直す"
+    fi
 fi
 
 RESULTS+=("alias設定: OK")
@@ -812,7 +906,11 @@ echo ""
 echo "  ⚠️  初回のみ: 以下を手動で実行してください"
 echo ""
 echo "  STEP 0: PATHの反映（このシェルにインストール結果を反映）"
-echo "     source ~/.bashrc"
+if [ "$IS_MACOS" = true ]; then
+    echo "     source ~/.zshrc"
+else
+    echo "     source ~/.bashrc"
+fi
 echo ""
 echo "  STEP A: OAuth認証 + Bypass Permissions の承認（1コマンドで完了）"
 echo "     claude --dangerously-skip-permissions"

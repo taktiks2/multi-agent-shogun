@@ -125,9 +125,11 @@ teardown() {
 # --- T-SW-001: self-watch active → skip nudge ---
 
 @test "T-SW-001: send_wakeup skips nudge when agent has active self-watch" {
-    cat > "$MOCK_PGREP" << 'MOCK'
+    local watch_tool
+    watch_tool=$(source "$PROJECT_ROOT/lib/platform.sh" && file_watch_tool_name)
+    cat > "$MOCK_PGREP" << MOCK
 #!/bin/bash
-echo "12345 inotifywait -q -t 120 -e modify inbox/test_agent.yaml"
+echo "12345 ${watch_tool} -q -t 120 -e modify inbox/test_agent.yaml"
 exit 0
 MOCK
     chmod +x "$MOCK_PGREP"
@@ -187,12 +189,14 @@ MOCK
     grep -q "send-keys" "$MOCK_LOG"
 }
 
-# --- T-SW-006: agent_has_self_watch — detects inotifywait ---
+# --- T-SW-006: agent_has_self_watch — detects file watch process ---
 
-@test "T-SW-006: agent_has_self_watch returns 0 when inotifywait running" {
-    cat > "$MOCK_PGREP" << 'MOCK'
+@test "T-SW-006: agent_has_self_watch returns 0 when file watcher running" {
+    local watch_tool
+    watch_tool=$(source "$PROJECT_ROOT/lib/platform.sh" && file_watch_tool_name)
+    cat > "$MOCK_PGREP" << MOCK
 #!/bin/bash
-echo "99999 inotifywait -q -t 120 -e modify inbox/test_agent.yaml"
+echo "99999 ${watch_tool} -q -t 120 -e modify inbox/test_agent.yaml"
 exit 0
 MOCK
     chmod +x "$MOCK_PGREP"
@@ -201,9 +205,9 @@ MOCK
     [ "$status" -eq 0 ]
 }
 
-# --- T-SW-007: agent_has_self_watch — no inotifywait ---
+# --- T-SW-007: agent_has_self_watch — no file watcher ---
 
-@test "T-SW-007: agent_has_self_watch returns 1 when no inotifywait" {
+@test "T-SW-007: agent_has_self_watch returns 1 when no file watcher" {
     run bash -c "source '$TEST_HARNESS' && agent_has_self_watch"
     [ "$status" -eq 1 ]
 }

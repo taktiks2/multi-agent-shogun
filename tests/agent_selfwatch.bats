@@ -77,9 +77,9 @@ teardown() {
     grep -q "process_unread_once" "$WATCHER_SCRIPT"
 }
 
-@test "TC-FR-002: inotify + timeout fallback is configured" {
+@test "TC-FR-002: file watch + timeout fallback is configured" {
     grep -q "INOTIFY_TIMEOUT=" "$WATCHER_SCRIPT"
-    grep -F -q 'inotifywait -q -t "$INOTIFY_TIMEOUT" -e modify -e close_write "$INBOX"' "$WATCHER_SCRIPT"
+    grep -F -q 'file_watch_cmd "$INOTIFY_TIMEOUT" "$INBOX"' "$WATCHER_SCRIPT"
 }
 
 @test "TC-FR-003: get_unread_info routes task/special messages correctly" {
@@ -127,7 +127,7 @@ PY
 
 @test "TC-FR-004 [RED]: read-update path uses lock/atomic protections" {
     body="$(awk '/get_unread_info\\(\\)/,/^}/' "$WATCHER_SCRIPT")"
-    echo "$body" | grep -q "flock"
+    echo "$body" | grep -q "_flock_fd"
     echo "$body" | grep -q "os.replace"
 }
 

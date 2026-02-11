@@ -37,6 +37,10 @@ setup() {
     export TEST_SCRIPT_DIR="$TEST_TMPDIR/scripts"
     mkdir -p "$TEST_SCRIPT_DIR"
 
+    # lib/platform.sh をコピー（inbox_write.shが依存）
+    mkdir -p "$TEST_TMPDIR/lib"
+    cp "$PROJECT_ROOT/lib/platform.sh" "$TEST_TMPDIR/lib/platform.sh"
+
     # 元のスクリプトをコピー（SCRIPT_DIRをテスト用に書き換える）
     sed "s|SCRIPT_DIR=\"\$(cd \"\$(dirname \"\${BASH_SOURCE\[0\]}\")/..*|SCRIPT_DIR=\"$TEST_TMPDIR\"|" \
         "$PROJECT_ROOT/scripts/inbox_write.sh" > "$TEST_SCRIPT_DIR/inbox_write.sh"
