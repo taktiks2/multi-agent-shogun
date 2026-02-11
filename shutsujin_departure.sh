@@ -827,9 +827,22 @@ NINJA_EOF
 
     log_success "  └─ 10エージェント分のinbox_watcher起動完了"
 
-    # STEP 6.7 は廃止 — CLAUDE.md Session Start (step 1: tmux agent_id) で各自が自律的に
-    # 自分のinstructions/*.mdを読み込む。検証済み (2026-02-08)。
-    log_info "📜 指示書読み込みは各エージェントが自律実行（CLAUDE.md Session Start）"
+    # ═══════════════════════════════════════════════════════════════════
+    # STEP 6.7: 将軍に Session Start 手順を実行させる
+    # ───────────────────────────────────────────────────────────────────
+    # CLAUDE.md は参照情報としてロードされるが、Claude Code は自発的に
+    # Session Start 手順を実行しない。明示的にプロンプトを送信して
+    # instructions/shogun.md の読み込み（F001等の禁止事項）を強制する。
+    # ═══════════════════════════════════════════════════════════════════
+    log_info "📜 将軍に Session Start 指示を送信中..."
+
+    # Claude Code 完全起動待ち（MCP接続完了まで追加待機）
+    sleep 5
+
+    tmux send-keys -t shogun:main "Session Start手順を実行せよ。instructions/shogun.mdを必ず読み込み、出陣準備完了と報告せよ。"
+    sleep 0.3
+    tmux send-keys -t shogun:main Enter
+    log_success "  └─ 将軍への Session Start 指示送信完了"
     echo ""
 fi
 
